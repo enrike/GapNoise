@@ -9,6 +9,9 @@
 #define NOMINMAX
 #endif
 #include <windows.h>
+// Windows SDK annotation macros conflict with the DSP parameter enum.
+#undef IN
+#undef OUT
 #else
 #include <dlfcn.h>
 #endif
