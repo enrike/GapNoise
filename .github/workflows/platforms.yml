@@ -63,7 +63,7 @@ jobs:
           if-no-files-found: error
 
   macos:
-    runs-on: macos-15-intel
+    runs-on: macos-15
     env:
       MACOSX_DEPLOYMENT_TARGET: '12.0'
     steps:
@@ -83,7 +83,7 @@ jobs:
               USE_FILE_BROWSER=false PKG_CONFIG=/usr/bin/false vst3
             lipo "bin-$arch/GapNoise.vst3/Contents/MacOS/GapNoise" -verify_arch "$arch"
           done
-      - name: Merge, sign and test native Intel VST3
+      - name: Merge, sign and test native Apple Silicon VST3
         shell: bash
         run: |
           set -euo pipefail
@@ -103,6 +103,7 @@ jobs:
               echo "Unexpected non-system dynamic dependency"; exit 1
             fi
           done
+          test "$(uname -m)" = arm64
           clang++ -std=c++11 -O3 -Isrc -Idpf/distrho/src tests/test_vst3.cpp -o /tmp/gap-vst3-test
           /tmp/gap-vst3-test "$binary"
           cp LICENSE README.md package/
@@ -114,9 +115,9 @@ jobs:
           path: dist/GapNoise-0.1.0-VST3-macOS-Universal.zip
           if-no-files-found: error
 
-  macos-arm-smoke:
+  macos-intel-smoke:
     needs: macos
-    runs-on: macos-15
+    runs-on: macos-15-intel
     steps:
       - uses: actions/checkout@v4
       - name: Fetch pinned DPF
@@ -125,11 +126,11 @@ jobs:
         with:
           name: GapNoise-macOS-Universal
           path: dist
-      - name: Verify native Apple Silicon VST3
+      - name: Verify native Intel VST3
         shell: bash
         run: |
           set -euo pipefail
-          test "$(uname -m)" = arm64
+          test "$(uname -m)" = x86_64
           mkdir -p package
           ditto -x -k dist/GapNoise-0.1.0-VST3-macOS-Universal.zip package
           binary="package/GapNoise.vst3/Contents/MacOS/GapNoise"
@@ -137,8 +138,8 @@ jobs:
           clang++ -std=c++11 -O3 -Isrc -Idpf/distrho/src tests/test_vst3.cpp -o /tmp/gap-vst3-test
           /tmp/gap-vst3-test "$binary"
 
-  publish:
-    needs: [windows, macos, macos-arm-smoke]
+  publish-windows:
+    needs: windows
     if: github.event_name == 'push' && github.ref == 'refs/heads/main' && contains(github.event.head_commit.message, '[publish-platforms-v0.1.0]')
     runs-on: ubuntu-24.04
     permissions:
@@ -148,14 +149,41 @@ jobs:
         with:
           name: GapNoise-Windows-x64
           path: dist
-      - uses: actions/download-artifact@v4
-        with:
-          name: GapNoise-macOS-Universal
-          path: dist
-      - name: Add Windows and macOS to the existing release
+      - name: Add verified Windows binary to the existing release
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
         run: |
-          gh release upload v0.1.0 dist/GapNoise-0.1.0-VST3-Windows-x64.zip dist/GapNoise-0.1.0-VST3-macOS-Universal.zip
-          gh release edit v0.1.0 --notes "Initial native release: Linux x86-64 LV2 and VST3, Windows x64 VST3 and macOS 12+ Universal VST3 (Intel and Apple Silicon; ad-hoc signed, not notarized). Mono, no custom GUI, zero reported latency. DSP compared against the original Lua implementation; native processing ABI tests passed on Linux, Windows, macOS Intel and Apple Silicon. Full DAW testing is pending."
+          if ! gh release view v0.1.0 --json assets --jq '.assets[].name' | grep -q Windows-x64; then
+            gh release upload v0.1.0 dist/GapNoise-0.1.0-VST3-Windows-x64.zip
+          fi
+          notes="Initial native release: Linux x86-64 LV2/VST3 and Windows x64 VST3. Mono, no custom GUI, zero reported latency. DSP compared against the original Lua implementation; native processing tests passed on Linux and Windows. Full DAW testing is pending."
+          if gh release view v0.1.0 --json assets --jq '.assets[].name' | grep -q macOS-Universal; then
+            notes="$notes Also includes macOS 12+ Universal VST3 (ad-hoc signed, not notarized; Apple Silicon tested, Intel cross-compiled)."
+          fi
+          gh release edit v0.1.0 --notes "$notes"
+
+  publish-macos:
+    needs: macos
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && contains(github.event.head_commit.message, '[publish-platforms-v0.1.0]')
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: GapNoise-macOS-Universal
+          path: dist
+      - name: Add verified Universal macOS binary to the existing release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          if ! gh release view v0.1.0 --json assets --jq '.assets[].name' | grep -q macOS-Universal; then
+            gh release upload v0.1.0 dist/GapNoise-0.1.0-VST3-macOS-Universal.zip
+          fi
+          notes="Initial native release: Linux x86-64 LV2/VST3 and macOS 12+ Universal VST3 (ad-hoc signed, not notarized; Apple Silicon tested, Intel cross-compiled). Mono, no custom GUI, zero reported latency. DSP compared against the original Lua implementation; native processing tests passed on Linux and Apple Silicon. Full DAW testing is pending."
+          if gh release view v0.1.0 --json assets --jq '.assets[].name' | grep -q Windows-x64; then
+            notes="$notes Also includes Windows x64 VST3, with native processing tests passed."
+          fi
+          gh release edit v0.1.0 --notes "$notes"
