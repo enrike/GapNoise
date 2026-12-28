@@ -1,0 +1,74 @@
+name: Build Gap Noise
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  linux:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install build and test dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential pkg-config git zip python3-numpy liblua5.4-0
+      - name: Build LV2 and VST3
+        run: JOBS=2 bash build.sh
+      - name: Verify native DSP against Lua
+        run: /usr/bin/python3 tests/test_gap.py
+      - name: Test VST3 processing ABI
+        run: |
+          g++ -std=c++11 -O3 -Isrc -Idpf/distrho/src tests/test_vst3.cpp -ldl -o /tmp/gap-vst3-test
+          /tmp/gap-vst3-test "$(realpath bin/GapNoise.vst3/Contents/x86_64-linux/GapNoise.so)"
+      - name: Package Linux x86-64 plugins
+        shell: bash
+        run: |
+          mkdir -p dist package
+          cp -a bin/GapNoise.lv2 bin/GapNoise.vst3 README.md LICENSE package/
+          cp dpf/LICENSE package/DPF-LICENSE.txt
+          (cd package && zip -qr ../dist/GapNoise-0.1.0-Linux-x64.zip GapNoise.lv2 GapNoise.vst3 README.md LICENSE DPF-LICENSE.txt)
+          (cd package && zip -qr ../dist/GapNoise-0.1.0-LV2-Linux-x64.zip GapNoise.lv2 README.md LICENSE DPF-LICENSE.txt)
+          (cd package && zip -qr ../dist/GapNoise-0.1.0-VST3-Linux-x64.zip GapNoise.vst3 README.md LICENSE DPF-LICENSE.txt)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: GapNoise-Linux-x64
+          path: dist/*.zip
+          if-no-files-found: error
+
+  release:
+    needs: linux
+    if: github.event_name == 'push' && (startsWith(github.ref, 'refs/tags/v') || contains(github.event.head_commit.message, 'Publish Gap Noise v0.1.0'))
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: GapNoise-Linux-x64
+          path: dist
+      - name: Publish binaries
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        shell: bash
+        run: |
+          tag="v0.1.0"
+          if [[ "$GITHUB_REF" == refs/tags/* ]]; then
+            tag="${GITHUB_REF#refs/tags/}"
+          fi
+          if [[ "$tag" != v0.1.0 ]]; then
+            echo "Update the DSP and package version in the workflow before publishing another release." >&2
+            exit 1
+          fi
+          if gh release view "$tag" >/dev/null 2>&1; then
+            echo "Release $tag already exists; retaining its published assets."
+          else
+            gh release create "$tag" dist/*.zip --target "$GITHUB_SHA" --title "Gap Noise 0.1.0" --notes "Initial native release: Linux x86-64 LV2 and VST3. Mono, no custom GUI, zero reported latency. DSP compared against the original Lua implementation; native LV2 and VST3 processing tests passed. Full DAW testing is pending."
+          fi
