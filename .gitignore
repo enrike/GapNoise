@@ -1,0 +1,5 @@
+/bin/
+/build/
+/dpf/
+*.zip
+__pycache__/

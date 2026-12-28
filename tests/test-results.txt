@@ -1,0 +1,22 @@
+44100 Hz |  64 frames | mode 0 | peak error 0 | RMS error 0
+44100 Hz |  64 frames | mode 1 | peak error 0 | RMS error 0
+44100 Hz |  64 frames | mode 2 | peak error 0 | RMS error 0
+44100 Hz |  64 frames | mode 3 | peak error 0 | RMS error 0
+44100 Hz |  64 frames | mode 4 | peak error 0 | RMS error 0
+48000 Hz | 128 frames | mode 0 | peak error 0 | RMS error 0
+48000 Hz | 128 frames | mode 1 | peak error 0 | RMS error 0
+48000 Hz | 128 frames | mode 2 | peak error 0 | RMS error 0
+48000 Hz | 128 frames | mode 3 | peak error 0 | RMS error 0
+48000 Hz | 128 frames | mode 4 | peak error 0 | RMS error 0
+96000 Hz | 511 frames | mode 0 | peak error 1.42e-14 | RMS error 3.27e-17
+96000 Hz | 511 frames | mode 1 | peak error 0 | RMS error 0
+96000 Hz | 511 frames | mode 2 | peak error 0 | RMS error 0
+96000 Hz | 511 frames | mode 3 | peak error 0 | RMS error 0
+96000 Hz | 511 frames | mode 4 | peak error 0 | RMS error 0
+Block size and in-place processing: PASS
+Timing: CPU seconds per second of audio; process calls only, including ctypes overhead for LV2 and Lua table access for Lua.
+Mode 0: Lua 1.42% | LV2 0.18% | speedup 7.8x
+Mode 1: Lua 0.98% | LV2 0.11% | speedup 9.3x
+Mode 2: Lua 0.97% | LV2 0.16% | speedup 6.2x
+Mode 3: Lua 1.13% | LV2 0.24% | speedup 4.7x
+Mode 4: Lua 1.34% | LV2 0.14% | speedup 9.5x

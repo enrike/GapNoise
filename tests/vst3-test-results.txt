@@ -1,0 +1,2 @@
+VST3 factory: Gap Noise (Audio Module Class)
+Mono process, 0 samples latency, 64000 samples, maximum difference from native DSP 0: PASS
