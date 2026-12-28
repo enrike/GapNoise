@@ -1,10 +1,17 @@
-// Minimal Linux VST3 host ABI smoke test using DPF's ISC-licensed travesty headers.
+// Minimal cross-platform VST3 host ABI smoke test using DPF's ISC-licensed travesty headers.
 #include <cstdint>
 #include <cstring>
 #include <cassert>
 #include <cstdio>
 #include <cmath>
+#ifdef _WIN32
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+#else
 #include <dlfcn.h>
+#endif
 #include "travesty/factory.h"
 #include "travesty/component.h"
 #include "travesty/audio_processor.h"
@@ -20,11 +27,28 @@ static v3_param_value_queue** V3_API add_data(void*,const v3_param_id*,int32_t* 
 }
 int main(int argc,char** argv) {
     assert(argc==2);
+#ifdef _WIN32
+    char fullpath[32768];
+    const DWORD len=GetFullPathNameA(argv[1],sizeof(fullpath),fullpath,nullptr);
+    assert(len>0 && len<sizeof(fullpath));
+    HMODULE lib=LoadLibraryExA(fullpath,nullptr,LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR|LOAD_LIBRARY_SEARCH_DEFAULT_DIRS);
+    if(!lib){std::fprintf(stderr,"LoadLibraryEx failed: %lu\n",static_cast<unsigned long>(GetLastError()));return 1;}
+    auto entry=reinterpret_cast<bool(*)()>(GetProcAddress(lib,"InitDll"));
+    auto exit=reinterpret_cast<bool(*)()>(GetProcAddress(lib,"ExitDll"));
+    auto factoryFn=reinterpret_cast<const void*(*)()>(GetProcAddress(lib,"GetPluginFactory"));
+    assert(entry&&exit&&factoryFn&&entry());
+#else
     void* lib=dlopen(argv[1],RTLD_NOW); if(!lib){std::fprintf(stderr,"%s\n",dlerror());return 1;}
+#ifdef __APPLE__
+    auto entry=reinterpret_cast<bool(*)(void*)>(dlsym(lib,"bundleEntry"));
+    auto exit=reinterpret_cast<bool(*)()>(dlsym(lib,"bundleExit"));
+#else
     auto entry=reinterpret_cast<bool(*)(void*)>(dlsym(lib,"ModuleEntry"));
     auto exit=reinterpret_cast<bool(*)()>(dlsym(lib,"ModuleExit"));
+#endif
     auto factoryFn=reinterpret_cast<const void*(*)()>(dlsym(lib,"GetPluginFactory"));
     assert(entry&&exit&&factoryFn&&entry(lib));
+#endif
     auto factory=reinterpret_cast<v3_plugin_factory**>(const_cast<void*>(factoryFn()));
     assert(factory);
     v3_class_info info{}; assert(v3_cpp_obj(factory)->get_class_info(factory,0,&info)==V3_OK);
@@ -74,5 +98,10 @@ int main(int argc,char** argv) {
     assert(v3_cpp_obj(proc)->set_processing(proc,false)==V3_OK);
     assert(v3_cpp_obj(comp)->set_active(comp,false)==V3_OK);
     v3_cpp_obj_unref(proc); assert(v3_cpp_obj_terminate(comp)==V3_OK);v3_cpp_obj_unref(comp);v3_cpp_obj_unref(factory);
-    assert(exit());dlclose(lib);
+    assert(exit());
+#ifdef _WIN32
+    FreeLibrary(lib);
+#else
+    dlclose(lib);
+#endif
 }

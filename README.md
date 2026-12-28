@@ -15,7 +15,7 @@ Gap Noise is a lightweight mono audio effect for bringing out the quiet parts of
 
 ## Downloads
 
-See [GitHub Releases](https://github.com/enrike/GapNoise/releases). The initial release targets **Linux x86-64 (LV2 and VST3)**. The formats share the same DSP; the original Lua edition remains separate in [ardour-lua-plugins](https://github.com/enrike/ardour-lua-plugins). LV2, VST3 and Lua instances are not interchangeable in saved sessions.
+See [GitHub Releases](https://github.com/enrike/GapNoise/releases). The supported build targets are **Linux x86-64 (LV2 and VST3), Windows x64 (VST3), and macOS 12+ Universal Intel/Apple Silicon (VST3)**. See Releases for the available published binaries. The formats share the same DSP; the original Lua edition remains separate in [ardour-lua-plugins](https://github.com/enrike/ardour-lua-plugins). LV2, VST3 and Lua instances are not interchangeable in saved sessions.
 
 ### Linux
 
@@ -28,6 +28,14 @@ cp -r GapNoise.vst3 ~/.vst3/
 ```
 
 Restart or rescan your DAW and search for **Gap Noise**. The plugin is mono-only; a stereo track may require a DAW that supports instantiating mono plugins on multiple channels. Preset menus and meter display depend on the host. There is no custom editor or graphical dependency.
+
+### Windows — VST3
+
+Extract the ZIP and copy the complete `GapNoise.vst3` bundle to `C:\Program Files\Common Files\VST3\`. Restart or rescan the DAW. If administrator access is unavailable, check your DAW's user/custom VST3 search path.
+
+### macOS — VST3
+
+Extract the Universal ZIP and copy the complete `GapNoise.vst3` bundle to `~/Library/Audio/Plug-Ins/VST3/` (or `/Library/Audio/Plug-Ins/VST3/` for all users). Restart or rescan the DAW. The bundle targets macOS 12 or later and is ad-hoc signed, not Apple-notarized; the host and macOS security policy may restrict loading. No AU build is provided.
 
 ## Controls
 
@@ -78,7 +86,7 @@ g++ -std=c++11 -O3 -Isrc -Idpf/distrho/src tests/test_vst3.cpp -ldl -o /tmp/gap-
 /tmp/gap-vst3-test "$(realpath bin/GapNoise.vst3/Contents/x86_64-linux/GapNoise.so)"
 ```
 
-The Lua script under `tests/reference/` is only a comparison fixture. DAW integration and the Windows/macOS builds are not yet independently verified.
+The Lua script under `tests/reference/` is only a comparison fixture. The Windows/macOS workflow runs the native VST3 processing ABI smoke test on Windows x64, macOS Intel and Apple Silicon. See the [build runs](https://github.com/enrike/GapNoise/actions) for their current status. Full DAW integration testing is still pending.
 
 ## License
 

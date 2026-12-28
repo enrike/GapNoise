@@ -1,0 +1,157 @@
+name: Build Gap Noise for Windows and macOS
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'src/**'
+      - 'tests/**'
+      - 'fetch-dpf.sh'
+      - '.github/workflows/platforms.yml'
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  windows:
+    runs-on: windows-2022
+    steps:
+      - uses: actions/checkout@v4
+      - uses: msys2/setup-msys2@v2
+        with:
+          msystem: MINGW64
+          update: false
+          install: >-
+            mingw-w64-x86_64-gcc
+            mingw-w64-x86_64-pkgconf
+            make git zip
+      - name: Fetch pinned DPF
+        shell: msys2 {0}
+        run: bash fetch-dpf.sh
+      - name: Build and verify Windows x64 VST3
+        shell: msys2 {0}
+        run: |
+          set -euo pipefail
+          make -C src -j2 CC=gcc CXX=g++ USE_FILE_BROWSER=false vst3
+          binary="bin/GapNoise.vst3/Contents/x86_64-win/GapNoise.vst3"
+          test -s "$binary"
+          objdump -f "$binary"
+          objdump -p "$binary" | grep 'DLL Name'
+          if objdump -p "$binary" | grep -Ei 'DLL Name: (libgcc|libstdc\+\+|libwinpthread|msys-)'; then
+            echo "Unexpected non-system runtime dependency"; exit 1
+          fi
+          g++ -std=c++11 -O3 -static -static-libgcc -static-libstdc++ -Isrc -Idpf/distrho/src tests/test_vst3.cpp -o vst3-test.exe
+          ./vst3-test.exe "$binary"
+      - name: Package
+        shell: msys2 {0}
+        run: |
+          set -euo pipefail
+          mkdir -p package dist
+          cp -a bin/GapNoise.vst3 LICENSE README.md package/
+          cp dpf/LICENSE package/DPF-LICENSE.txt
+          (cd package && zip -qr ../dist/GapNoise-0.1.0-VST3-Windows-x64.zip .)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: GapNoise-Windows-x64
+          path: dist/GapNoise-0.1.0-VST3-Windows-x64.zip
+          if-no-files-found: error
+
+  macos:
+    runs-on: macos-15-intel
+    env:
+      MACOSX_DEPLOYMENT_TARGET: '12.0'
+    steps:
+      - uses: actions/checkout@v4
+      - name: Fetch pinned DPF
+        run: bash fetch-dpf.sh
+      - name: Compile Intel and Apple Silicon VST3
+        shell: bash
+        run: |
+          set -euo pipefail
+          for arch in x86_64 arm64; do
+            make -C src -j2 CC=clang CXX=clang++ MACOS=true TARGET_PROCESSOR="$arch" \
+              DPF_BUILD_DIR="$PWD/build-$arch" DPF_TARGET_DIR="$PWD/bin-$arch" \
+              CFLAGS="-arch $arch -mmacosx-version-min=12.0" \
+              CXXFLAGS="-arch $arch -mmacosx-version-min=12.0 -fno-fast-math" \
+              LDFLAGS="-arch $arch -mmacosx-version-min=12.0" \
+              USE_FILE_BROWSER=false PKG_CONFIG=/usr/bin/false vst3
+            lipo "bin-$arch/GapNoise.vst3/Contents/MacOS/GapNoise" -verify_arch "$arch"
+          done
+      - name: Merge, sign and test native Intel VST3
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p package dist
+          ditto bin-x86_64/GapNoise.vst3 package/GapNoise.vst3
+          binary="package/GapNoise.vst3/Contents/MacOS/GapNoise"
+          lipo -create bin-x86_64/GapNoise.vst3/Contents/MacOS/GapNoise bin-arm64/GapNoise.vst3/Contents/MacOS/GapNoise -output "$binary.universal"
+          mv "$binary.universal" "$binary"
+          chmod +x "$binary"
+          lipo "$binary" -verify_arch x86_64 arm64
+          lipo -archs "$binary"
+          codesign --force --sign - package/GapNoise.vst3
+          codesign --verify --strict --verbose=2 package/GapNoise.vst3
+          for arch in x86_64 arm64; do
+            otool -arch "$arch" -L "$binary"
+            if otool -arch "$arch" -L "$binary" | tail -n +2 | grep -Ev '^[[:space:]]+(/usr/lib/|/System/Library/)'; then
+              echo "Unexpected non-system dynamic dependency"; exit 1
+            fi
+          done
+          clang++ -std=c++11 -O3 -Isrc -Idpf/distrho/src tests/test_vst3.cpp -o /tmp/gap-vst3-test
+          /tmp/gap-vst3-test "$binary"
+          cp LICENSE README.md package/
+          cp dpf/LICENSE package/DPF-LICENSE.txt
+          (cd package && ditto -c -k --sequesterRsrc . ../dist/GapNoise-0.1.0-VST3-macOS-Universal.zip)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: GapNoise-macOS-Universal
+          path: dist/GapNoise-0.1.0-VST3-macOS-Universal.zip
+          if-no-files-found: error
+
+  macos-arm-smoke:
+    needs: macos
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Fetch pinned DPF
+        run: bash fetch-dpf.sh
+      - uses: actions/download-artifact@v4
+        with:
+          name: GapNoise-macOS-Universal
+          path: dist
+      - name: Verify native Apple Silicon VST3
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(uname -m)" = arm64
+          mkdir -p package
+          ditto -x -k dist/GapNoise-0.1.0-VST3-macOS-Universal.zip package
+          binary="package/GapNoise.vst3/Contents/MacOS/GapNoise"
+          codesign --verify --strict --verbose=2 package/GapNoise.vst3
+          clang++ -std=c++11 -O3 -Isrc -Idpf/distrho/src tests/test_vst3.cpp -o /tmp/gap-vst3-test
+          /tmp/gap-vst3-test "$binary"
+
+  publish:
+    needs: [windows, macos, macos-arm-smoke]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && contains(github.event.head_commit.message, '[publish-platforms-v0.1.0]')
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: GapNoise-Windows-x64
+          path: dist
+      - uses: actions/download-artifact@v4
+        with:
+          name: GapNoise-macOS-Universal
+          path: dist
+      - name: Add Windows and macOS to the existing release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          gh release upload v0.1.0 dist/GapNoise-0.1.0-VST3-Windows-x64.zip dist/GapNoise-0.1.0-VST3-macOS-Universal.zip
+          gh release edit v0.1.0 --notes "Initial native release: Linux x86-64 LV2 and VST3, Windows x64 VST3 and macOS 12+ Universal VST3 (Intel and Apple Silicon; ad-hoc signed, not notarized). Mono, no custom GUI, zero reported latency. DSP compared against the original Lua implementation; native processing ABI tests passed on Linux, Windows, macOS Intel and Apple Silicon. Full DAW testing is pending."
